@@ -360,6 +360,13 @@ void OFFObject::draw(const Ref &Position)
 	glPopMatrix();
 }
 
+#ifdef CARWORLD_GL_COMPAT
+//there are no display lists in WebGL, and the geometry gets batched anyway
+void OFFObject::GLdraw(bool UseMaterial)
+{
+	GLdraw_NoOpt(UseMaterial);
+}
+#else
 void OFFObject::GLdraw(bool UseMaterial)
 {
 	//do we have to build the lists?
@@ -371,6 +378,7 @@ void OFFObject::GLdraw(bool UseMaterial)
 	else
 		glCallList(CompiledList_NoMaterial);
 }
+#endif //CARWORLD_GL_COMPAT
 
 void OFFObject::GLdraw_NoOpt(bool UseMaterial)
 {
@@ -406,6 +414,7 @@ void OFFObject::GLdraw_NoOpt(bool UseMaterial)
 	}
 }
 
+#ifndef CARWORLD_GL_COMPAT
 //BUG this function needs reworking:
 //initialize TriIndexes by using tesselation and use that instead
 //(1 DrawElement call per object)
@@ -482,6 +491,7 @@ void OFFObject::BuildCompiledLists()
 
 	glPopClientAttrib();
 }
+#endif //CARWORLD_GL_COMPAT
 
 REAL OFFObject::GetMaxDist()
 {

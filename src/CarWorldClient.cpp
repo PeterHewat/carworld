@@ -186,6 +186,11 @@ void CarWorldClient::draw_init()
 	bind(SDL_SCANCODE_F3, "reset");
 	bind(SDL_SCANCODE_F4, "set use_joystick 1");
 	bind(SDL_SCANCODE_F5, "set use_joystick 0");
+#ifdef __EMSCRIPTEN__
+	//browsers and laptops tend to use the function keys for something else
+	bind(SDL_SCANCODE_C, "next_camera");
+	bind(SDL_SCANCODE_R, "reset");
+#endif
 
 	execute_cfg(ConfigurationFileName());
 }
@@ -228,6 +233,7 @@ const char *CarWorldClient::name()
 void CarWorldClient::toggleconsole()
 {
 	IsPromptMode = !IsPromptMode;
+	m_window->SetTextInput(IsPromptMode);
 }
 
 void CarWorldClient::execute_cfg(const char *FileName)
@@ -487,6 +493,9 @@ void CarWorldClient::key_down(SDL_Scancode AHKey, SDL_Keycode c)
 		string ReturnedCommand(hbuf.HitKey(AHKey,c));
 		if (!ReturnedCommand.empty())
 			pars_command(ReturnedCommand.c_str());
+		//keys that type a character do not trigger their binding
+		if (c>=SDLK_SPACE && c<SDLK_DELETE)
+			return;
 	}
 	map<SDL_Scancode,string>::iterator I = KeyBindings.find(AHKey);
 	if (I != KeyBindings.end())
@@ -581,6 +590,31 @@ static void UpdateCommand(CWCommand *Command, HJoystick *Joystick)
 	Joystick->SetForceFeedback(Command->SteerFeedBack,-Command->GasBrake);
 }
 
+#ifdef __EMSCRIPTEN__
+void CarWorldClient::set_touch(REAL steer, REAL gas_brake, bool hand_brake)
+{
+	TouchCommand.Steer = LIMIT(-1.f,steer,1.f);
+	TouchCommand.GasBrake = LIMIT(-1.f,gas_brake,1.f);
+	TouchCommand.HandBrake = hand_brake;
+}
+
+void CarWorldClient::set_touch_layout(bool active)
+{
+	m_CarWorld->center_instruments = active;
+}
+
+//Whichever input is used the most wins. This way keyboard, gamepad and
+//touch screen all work without having to select one.
+static void MergeCommand(CWCommand *Command, const CWCommand &Other)
+{
+	if (ABS(Other.Steer)>ABS(Command->Steer))
+		Command->Steer = Other.Steer;
+	if (ABS(Other.GasBrake)>ABS(Command->GasBrake))
+		Command->GasBrake = Other.GasBrake;
+	Command->HandBrake = Command->HandBrake || Other.HandBrake;
+}
+#endif
+
 void CarWorldClient::on_idle(unsigned int elapsed_time)
 {
 	if (m_window != NULL)
@@ -605,6 +639,15 @@ void CarWorldClient::on_idle(unsigned int elapsed_time)
 		}
 #endif
 		UpdateCommand(&m_Vehicle->MyCommand, CurrentJoystick);
+#ifdef __EMSCRIPTEN__
+		if (CurrentJoystick!=FakeJoystick)
+		{
+			CWCommand KeyCommand;
+			UpdateCommand(&KeyCommand, FakeJoystick);
+			MergeCommand(&m_Vehicle->MyCommand, KeyCommand);
+		}
+		MergeCommand(&m_Vehicle->MyCommand, TouchCommand);
+#endif
 		m_CarWorld->update(elapsed_time);
 		draw();
 	}

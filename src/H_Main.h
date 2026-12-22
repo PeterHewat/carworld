@@ -47,6 +47,10 @@ public:
 	virtual void SwapBuffers() = 0;
 	virtual int getWidth() = 0;
 	virtual int getHeight() = 0;
+	//number of pixels per unit of window size
+	virtual float getPixelDensity() = 0;
+	//text input events are only needed while the console is open
+	virtual void SetTextInput(bool active) = 0;
 };
 
 class HAppData;

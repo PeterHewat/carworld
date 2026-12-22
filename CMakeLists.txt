@@ -13,17 +13,6 @@ option(
     ON
 )
 
-find_package(SDL3 CONFIG REQUIRED)
-find_package(SDL3_image CONFIG REQUIRED)
-if(CARWORLD_ENABLE_NETWORKING)
-    find_package(SDL3_net CONFIG REQUIRED)
-endif()
-find_package(OpenGL REQUIRED)
-
-if(NOT TARGET OpenGL::GLU)
-    message(FATAL_ERROR "CarWorld requires the OpenGL Utility Library (GLU).")
-endif()
-
 set(CARWORLD_SOURCES
     src/CarWorld.cpp
     src/CarWorldClasses.cpp
@@ -46,6 +35,22 @@ set(CARWORLD_SOURCES
     src/Tacho.cpp
     src/WorldBlock.cpp
 )
+
+if(EMSCRIPTEN)
+    include(cmake/Web.cmake)
+    return()
+endif()
+
+find_package(SDL3 CONFIG REQUIRED)
+find_package(SDL3_image CONFIG REQUIRED)
+if(CARWORLD_ENABLE_NETWORKING)
+    find_package(SDL3_net CONFIG REQUIRED)
+endif()
+find_package(OpenGL REQUIRED)
+
+if(NOT TARGET OpenGL::GLU)
+    message(FATAL_ERROR "CarWorld requires the OpenGL Utility Library (GLU).")
+endif()
 
 if(CARWORLD_ENABLE_NETWORKING)
     list(APPEND CARWORLD_SOURCES

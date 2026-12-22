@@ -11,6 +11,7 @@
 #endif
 #include "SDLJoystick.h"
 
+#include <algorithm>
 #include <ctype.h>
 #include <cstdlib>
 #include <iostream>
@@ -25,6 +26,9 @@
 #include <SDL3/SDL_main.h>
 #if CARWORLD_ENABLE_NETWORKING
 #include <SDL3_net/SDL_net.h>
+#endif
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
 #endif
 
 HWindow::~HWindow() {}
@@ -42,6 +46,8 @@ public:
 	virtual void SwapBuffers();
 	virtual int getWidth();
 	virtual int getHeight();
+	virtual float getPixelDensity();
+	virtual void SetTextInput(bool active);
 private:
 	SDL_Window* displayWindow;
 	SDL_GLContext glContext;
@@ -62,6 +68,20 @@ HSDLWindow::HSDLWindow(const char* name, int width, int height, bool full_screen
 		flags |= SDL_WINDOW_FULLSCREEN; //| SDL_WINDOW_BORDERLESS
 	else
 		flags |= SDL_WINDOW_RESIZABLE;
+#ifdef __EMSCRIPTEN__
+	flags |= SDL_WINDOW_HIGH_PIXEL_DENSITY;
+	//WebGL 2
+	SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
+	SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
+	SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+	//without this the page would shine through the shadows
+	SDL_GL_SetAttribute(SDL_GL_ALPHA_SIZE, 0);
+	//for the shadows
+	SDL_GL_SetAttribute(SDL_GL_STENCIL_SIZE, 8);
+	SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
+	SDL_GL_SetAttribute(SDL_GL_MULTISAMPLEBUFFERS, 1);
+	SDL_GL_SetAttribute(SDL_GL_MULTISAMPLESAMPLES, 4);
+#endif
 	displayWindow = SDL_CreateWindow(
 		name,
 		width,
@@ -78,6 +98,7 @@ HSDLWindow::HSDLWindow(const char* name, int width, int height, bool full_screen
 		displayWindow = NULL;
 		throw HException(string("SDL could not create an OpenGL context: ")+SDL_GetError());
 	}
+#ifndef __EMSCRIPTEN__ //see SetTextInput()
 	if (!SDL_StartTextInput(displayWindow))
 	{
 		SDL_GL_DestroyContext(glContext);
@@ -86,6 +107,7 @@ HSDLWindow::HSDLWindow(const char* name, int width, int height, bool full_screen
 		displayWindow = NULL;
 		throw HException(string("SDL could not enable text input: ")+SDL_GetError());
 	}
+#endif
 }
 
 HSDLWindow::~HSDLWindow()
@@ -136,15 +158,34 @@ void HSDLWindow::SwapBuffers()
 int HSDLWindow::getWidth()
 {
 	int w=0,h=0;
-	SDL_GetWindowSize(displayWindow, &w, &h);
+	SDL_GetWindowSizeInPixels(displayWindow, &w, &h);
 	return w;
 }
 
 int HSDLWindow::getHeight()
 {
 	int w=0,h=0;
-	SDL_GetWindowSize(displayWindow, &w, &h);
+	SDL_GetWindowSizeInPixels(displayWindow, &w, &h);
 	return h;
+}
+
+float HSDLWindow::getPixelDensity()
+{
+	return SDL_GetWindowPixelDensity(displayWindow);
+}
+
+void HSDLWindow::SetTextInput(bool active)
+{
+#ifdef __EMSCRIPTEN__
+	//while text input is on, the browser also reacts to the keys itself
+	//(space scrolls the page...) so only use it when it is needed
+	if (active)
+		SDL_StartTextInput(displayWindow);
+	else
+		SDL_StopTextInput(displayWindow);
+#else
+	(void)active; //always on
+#endif
 }
 
 //default implementations for the application functions:
@@ -209,6 +250,120 @@ int find(int argc, char **argv, const char *v)
 }
 
 extern ofstream herr;
+
+struct MainLoop
+{
+	HApplication *app;
+	HglApplication *graphical_app; //NULL in server mode
+	Uint64 CurrentTime;
+};
+
+//handle the pending events, then simulate and draw one frame
+//returns false when it is time to quit
+static bool RunFrame(MainLoop &loop)
+{
+	bool done = false;
+	if (loop.graphical_app!=NULL)
+	{
+		SDL_Event event;
+		while (SDL_PollEvent(&event))
+		{
+			switch(event.type)
+			{
+			case SDL_EVENT_KEY_DOWN:
+				if (event.key.key==SDLK_ESCAPE)
+					done = true;
+				else
+					loop.graphical_app->key_down(
+						event.key.scancode,
+						event.key.key
+					);
+				break;
+			case SDL_EVENT_TEXT_INPUT:
+				loop.graphical_app->text_input(event.text.text);
+				break;
+			case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
+				loop.graphical_app->resize(
+					event.window.data1,
+					event.window.data2
+				);
+				break;
+			case SDL_EVENT_WINDOW_FOCUS_GAINED:
+				loop.graphical_app->set_active(true);
+				break;
+			case SDL_EVENT_WINDOW_FOCUS_LOST:
+				loop.graphical_app->set_active(false);
+				break;
+			case SDL_EVENT_QUIT:
+				done = true;
+				break;
+			}
+		}
+	}
+	Uint64 NewTime = SDL_GetTicks();
+	unsigned int ElapsedTime = static_cast<unsigned int>(NewTime-loop.CurrentTime);
+	loop.CurrentTime = NewTime;
+#ifdef __EMSCRIPTEN__
+	//Browsers stop calling us while the page is hidden.
+	//Do not mistake that for a very low frame rate.
+	ElapsedTime = std::min(ElapsedTime, 100u);
+#endif
+	loop.app->on_idle(ElapsedTime);
+#ifndef __EMSCRIPTEN__ //on_idle has already drawn this frame
+	if (loop.graphical_app!=NULL)
+		loop.graphical_app->draw();
+	else
+		SDL_Delay(1);
+#endif
+	return !done;
+}
+
+#ifdef __EMSCRIPTEN__
+static CarWorldClient *web_client = NULL;
+
+static void ShowWebError(const char *message)
+{
+	EM_ASM({if (Module['showError']) Module['showError'](UTF8ToString($0));}, message);
+}
+
+static void RunWebFrame(void *loop)
+{
+	try
+	{
+		//there is nothing to quit to, so ignore the return value
+		RunFrame(*static_cast<MainLoop*>(loop));
+	}
+	catch (const HException &E)
+	{
+		emscripten_cancel_main_loop();
+		ShowWebError(E.what());
+	}
+}
+
+//functions called by the web page
+extern "C"
+{
+
+EMSCRIPTEN_KEEPALIVE void carworld_command(const char *command)
+{
+	if (web_client!=NULL)
+		web_client->pars_command(command);
+}
+
+EMSCRIPTEN_KEEPALIVE void carworld_touch(float steer, float gas_brake, int hand_brake)
+{
+	if (web_client!=NULL)
+		web_client->set_touch(steer, gas_brake, hand_brake!=0);
+}
+
+EMSCRIPTEN_KEEPALIVE void carworld_touch_layout(int active)
+{
+	if (web_client!=NULL)
+		web_client->set_touch_layout(active!=0);
+}
+
+}
+#endif //__EMSCRIPTEN__
 
 int main(int argc, char *argv[])
 {
@@ -279,63 +434,22 @@ int main(int argc, char *argv[])
 #endif
 		{
 			bool full_screen = find(argc,argv,"-f")!=argc;
-			graphical_app = new CarWorldClient(full_screen);
+			CarWorldClient *client = new CarWorldClient(full_screen);
+			graphical_app = client;
 			app = graphical_app;
+#ifdef __EMSCRIPTEN__
+			web_client = client;
+#endif
 		}
 
-		bool done = false;
-		Uint64 CurrentTime = SDL_GetTicks();
-		while (!done)
-		{
-			if (graphical_app!=NULL)
-			{
-				SDL_Event event;
-				while (SDL_PollEvent(&event))
-				{
-					switch(event.type)
-					{
-					case SDL_EVENT_KEY_DOWN:
-						if (event.key.key==SDLK_ESCAPE)
-							done = true;
-						else
-							graphical_app->key_down(
-								event.key.scancode,
-								event.key.key
-							);
-						break;
-					case SDL_EVENT_TEXT_INPUT:
-						graphical_app->text_input(event.text.text);
-						break;
-					case SDL_EVENT_WINDOW_RESIZED:
-//BUG if i call SDL_SetVideoMode() on win32 i lose all textures and lists...
-#ifndef WIN32
-						//SDL_SetVideoMode(event.window.data1, event.window.data2, bpp, flags);
-#endif //WIN32
-						graphical_app->resize(
-							event.window.data1,
-							event.window.data2
-						);
-						break;
-					case SDL_EVENT_WINDOW_FOCUS_GAINED:
-						graphical_app->set_active(true);
-						break;
-					case SDL_EVENT_WINDOW_FOCUS_LOST:
-						graphical_app->set_active(false);
-						break;
-					case SDL_EVENT_QUIT:
-						done = true;
-						break;
-					}
-				}
-			}
-			Uint64 NewTime = SDL_GetTicks();
-			app->on_idle(static_cast<unsigned int>(NewTime-CurrentTime));
-			CurrentTime = NewTime;
-			if (graphical_app!=NULL)
-				graphical_app->draw();
-			else
-				SDL_Delay(1);
-		}
+		MainLoop loop = {app, graphical_app, SDL_GetTicks()};
+#ifdef __EMSCRIPTEN__
+		//A web page can not loop: the browser calls us back for every frame.
+		//The application lives on after main() returns.
+		emscripten_set_main_loop_arg(RunWebFrame, new MainLoop(loop), 0, false);
+		return 0;
+#endif
+		while (RunFrame(loop));
 		delete app;
 		app = NULL;
 		graphical_app = NULL;
@@ -356,6 +470,9 @@ int main(int argc, char *argv[])
 	//write the error message in log file and standard out
 		herr << E.what() << endl << flush;
 		cout << E.what() << endl << flush;
+#ifdef __EMSCRIPTEN__
+		ShowWebError(E.what());
+#endif
 
 	//free resources
 	//we do this last in case it crashes...

@@ -45,6 +45,12 @@ public:
 	void set_joystick(bool use_joystick);
 	bool get_joystick();
 
+#ifdef __EMSCRIPTEN__
+//state of the touch controls of the web page, same ranges as HJoystick
+	void set_touch(REAL steer, REAL gas_brake, bool hand_brake);
+	void set_touch_layout(bool active);
+#endif
+
 	void execute_cfg(const char *FileName);
 	void pars_command(const char *value);
 
@@ -72,6 +78,9 @@ private:
 	HJoystick *RealJoystick;
 	KeyJoystick *FakeJoystick;
 	HJoystick *CurrentJoystick;
+#ifdef __EMSCRIPTEN__
+	CWCommand TouchCommand;
+#endif
 #if CARWORLD_ENABLE_NETWORKING
 //network
 	NET_DatagramSocket *m_socket;

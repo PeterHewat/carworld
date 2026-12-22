@@ -18,6 +18,7 @@ CarWorld::CarWorld(int TimeRefreshRate, const char *LandscapeFile) :
 						MyTimeRefreshRate(TimeRefreshRate),
 						draw_console(false),
 						draw_background(true),
+						center_instruments(false),
 						LightDirection(-.6f,-.4f,1.f)
 {
 	add(m_Landscape);
@@ -171,8 +172,13 @@ void CarWorld::DrawOnScreen()
 	Hgl::WriteText(FPSCaption.str().c_str(), Point2D(-.25,.75)); //write fps and speed*/
 
 	//draw car info
-	Hgl::Translate(Point3D(.75,-.75,0));
-	Hgl::Scale(0.2f);
+	//keep the 4:3 proportions of the instruments in any window shape
+	HRect ViewPort = Hgl::GetViewPort();
+	REAL Stretch = (ViewPort.GetWidth()*3)/H_MAX(1,ViewPort.GetHeight()*4);
+	REAL ScaleX = Stretch>1 ? 1/Stretch : 1;
+	REAL ScaleY = Stretch<1 ? Stretch : 1;
+	Hgl::Translate(Point3D(center_instruments ? 0 : 1-.25f*ScaleX,-1+.25f*ScaleY,0));
+	glScalef(0.2f*ScaleX,0.2f*ScaleY,0.2f);
 	m_Camera->DrawOnScreen();
 
 	glPopMatrix();

@@ -81,6 +81,37 @@ Studio 2026. Runtime behavior still needs broader testing; the original
 packages remain available from
 [GitHub Releases](https://github.com/UltraFly/carworld/releases).
 
+### Web browser
+
+CarWorld also runs in web browsers with WebGL 2, on computers and on phones.
+This build needs CMake and the
+[Emscripten SDK](https://emscripten.org/docs/getting_started/downloads.html),
+which downloads SDL3 by itself:
+
+```sh
+source /path/to/emsdk/emsdk_env.sh
+emcmake cmake -S . -B build/web -DCMAKE_BUILD_TYPE=Release
+cmake --build build/web
+```
+
+The result is a static website in `build/web/site`. Browsers refuse to load it
+straight from disk, so use a web server to try it:
+
+```sh
+python3 -m http.server 8000 -d build/web/site
+```
+
+Then open <http://localhost:8000>. A phone on the same network can use the
+address of the computer instead of `localhost`.
+
+Add `-DCARWORLD_WEB_SINGLE_FILE=ON` to get a single `index.html` instead, which
+can be opened without a web server.
+
+The page is in [`web/shell.html`](web/shell.html). WebGL lacks the OpenGL 1.x
+functions that CarWorld draws with, so
+[`src/web/GLCompat.cpp`](src/web/GLCompat.cpp) implements the ones it uses. The
+web build has no networking and does not save `carworld.cfg`.
+
 ## Running
 
 CarWorld expects to be started from the root of its distribution so it can find
@@ -97,6 +128,10 @@ Historical controls:
 | F3 | Reset the vehicle |
 | F4 | Use the physical joystick or steering wheel |
 | F5 | Use keyboard controls |
+
+In the web version, C and R also change the camera and reset the vehicle, F5
+reloads the page, and gamepads are used as soon as they are connected. Touch
+screens get on-screen controls.
 
 The application uses `carworld.cfg` as its historical configuration filename.
 When a physical input device is selected, CarWorld enables its continuous

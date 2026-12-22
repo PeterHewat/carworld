@@ -6,6 +6,7 @@ namespace std {}
 using namespace std;
 
 #include <SDL3/SDL_opengl.h>
+#include "web/GLCompat.h"
 
 #include "H_Geometry.h"
 

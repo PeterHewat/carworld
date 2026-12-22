@@ -49,6 +49,7 @@ private:
 public:
 	bool draw_console;
 	bool draw_background;
+	bool center_instruments; //leaves the corners free for touch controls
 	Point3D LightDirection;
 };
 

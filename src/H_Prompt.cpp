@@ -85,6 +85,8 @@ void Hgl_streambuf::drawLine(const char* LineText, int &StartLine, int CharWidth
 void Hgl_streambuf::draw()
 {
 	HRect ViewPort = Hgl::GetViewPort();
+	ViewPort.right /= Hgl::GetTextScale();
+	ViewPort.bottom /= Hgl::GetTextScale();
 
     glDisable(GL_DEPTH_TEST);
 	glDisable(GL_LIGHTING);

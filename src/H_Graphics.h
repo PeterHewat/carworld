@@ -93,6 +93,8 @@ public:
 	static ostream &PrintDebug(ostream &out);
 	static void ResizeWindow(HRect &ClientRect);
 	static HRect GetViewPort();
+	//size of a font pixel in screen pixels (more than 1 on high density displays)
+	static int GetTextScale();
 	static void WriteText(const char* AText, const Point<2,GLfloat> &APosition);
 	static void WriteText(const char* AText, const Point<3,GLfloat> &APosition);
 	static void LookFrom(const Ref & ARef);

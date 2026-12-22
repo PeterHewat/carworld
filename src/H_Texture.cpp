@@ -3,7 +3,9 @@
 #include "H_Graphics.h"
 #include "H_Texture.h"
 #include <SDL3/SDL.h>
+#ifndef __EMSCRIPTEN__
 #include <SDL3_image/SDL_image.h>
+#endif
 
 //CLASS Texture
 Texture::Texture(const char *FileName) : MyReference(Reference::GetReference(FileName))
@@ -109,7 +111,19 @@ bool IsPowerOfTwo(int n)
 void Texture::Reference::LoadImage(const char *FileName)
 {
 // This surface will tell us the details of the image
+#ifdef __EMSCRIPTEN__
+//SDL_image is not available, but all our images are PNGs
+	SDL_Surface* surface = SDL_LoadPNG(FileName);
+//WebGL only accepts RGB(A) byte order
+	if (surface!=NULL)
+	{
+		SDL_Surface* converted = SDL_ConvertSurface(surface, SDL_PIXELFORMAT_RGBA32);
+		SDL_DestroySurface(surface);
+		surface = converted;
+	}
+#else
 	SDL_Surface* surface = IMG_Load(FileName);	
+#endif
 	if (surface!=NULL)
 	{ 
 	// Check that the image's width is a power of 2
@@ -164,7 +178,12 @@ void Texture::Reference::LoadImage(const char *FileName)
 		glBindTexture( GL_TEXTURE_2D, TexIndex );
 
 		// Edit the TexIndex object's image data using the information SDL_Surface gives us
-		glTexImage2D( GL_TEXTURE_2D, 0, nOfColors, surface->w, surface->h, 0,
+#ifdef __EMSCRIPTEN__
+		GLint internal_format = GL_RGBA;
+#else
+		GLint internal_format = nOfColors;
+#endif
+		glTexImage2D( GL_TEXTURE_2D, 0, internal_format, surface->w, surface->h, 0,
 						  texture_format, GL_UNSIGNED_BYTE, surface->pixels );
 		
 		cout << "opened "<< surface->w << "x" << surface->h <<" image file: \"" << FileName << "\"" << endl;

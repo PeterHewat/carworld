@@ -1,0 +1,287 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes">
+<title>CarWorld</title>
+<link rel="icon" href="data:,">
+<style>
+	html, body {
+		margin: 0;
+		height: 100%;
+		overflow: hidden;
+		overscroll-behavior: none;
+		background: #4d4dff; /* the sky of the game */
+		color: #fff;
+		font: 16px/1.4 system-ui, sans-serif;
+		touch-action: none;
+		-webkit-user-select: none;
+		user-select: none;
+		-webkit-touch-callout: none;
+	}
+	#canvas {
+		position: fixed;
+		inset: 0;
+		width: 100%;
+		height: 100%;
+		display: block;
+		outline: none;
+	}
+	[hidden] { display: none !important; }
+
+	#overlay {
+		position: fixed;
+		inset: 0;
+		display: grid;
+		place-content: center;
+		justify-items: center;
+		gap: 12px;
+		padding: 16px;
+		text-align: center;
+		background: #22262b;
+	}
+	#overlay h1 { margin: 0; font-size: 32px; }
+	#status { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+	progress { width: 240px; max-width: 80vw; accent-color: #e0c030; }
+
+	button {
+		border: 1px solid #ffffff66;
+		border-radius: 8px;
+		background: #22262b99;
+		color: #fff;
+		font: inherit;
+		touch-action: none;
+		cursor: pointer;
+	}
+	button:active, button.pressed { background: #e0c030; color: #22262b; }
+
+	#menu {
+		position: fixed;
+		top: calc(8px + env(safe-area-inset-top));
+		right: calc(8px + env(safe-area-inset-right));
+		display: flex;
+		gap: 8px;
+	}
+	#menu button { min-height: 40px; padding: 0 14px; font-size: 14px; }
+
+	#keys {
+		position: fixed;
+		bottom: calc(8px + env(safe-area-inset-bottom));
+		left: calc(8px + env(safe-area-inset-left));
+		margin: 0;
+		padding: 8px 12px;
+		max-width: 60vw;
+		border-radius: 8px;
+		background: #22262b99;
+		font-size: 14px;
+		transition: opacity 1s;
+	}
+	#keys.faded { opacity: 0; pointer-events: none; }
+	kbd { font: inherit; font-weight: 700; color: #ffe066; }
+
+	#touch > * { position: fixed; }
+	#wheel {
+		left: calc(16px + env(safe-area-inset-left));
+		bottom: calc(16px + env(safe-area-inset-bottom));
+		width: min(100vw - 246px, 260px);
+		height: 110px;
+		border: 1px solid #ffffff66;
+		border-radius: 55px;
+		background: #22262b66;
+	}
+	#wheel::before {
+		content: "\25C0\FE0E  steer  \25B6\FE0E";
+		position: absolute;
+		inset: 0;
+		display: grid;
+		place-content: center;
+		color: #ffffff99;
+		white-space: pre;
+	}
+	#thumb {
+		position: absolute;
+		left: 50%;
+		top: 50%;
+		width: 72px;
+		height: 72px;
+		margin: -36px;
+		border-radius: 50%;
+		background: #ffffff66;
+	}
+	#touch button { width: 92px; height: 110px; font-weight: 600; }
+	#touch #gas {
+		right: calc(16px + env(safe-area-inset-right));
+		bottom: calc(16px + env(safe-area-inset-bottom));
+	}
+	#touch #brake {
+		right: calc(118px + env(safe-area-inset-right));
+		bottom: calc(16px + env(safe-area-inset-bottom));
+	}
+	#touch #handbrake {
+		right: calc(16px + env(safe-area-inset-right));
+		bottom: calc(136px + env(safe-area-inset-bottom));
+		width: 194px;
+		height: 48px;
+	}
+</style>
+</head>
+<body>
+<canvas id="canvas" tabindex="-1"></canvas>
+
+<p id="keys" hidden><kbd>Arrows</kbd> drive &ensp; <kbd>Space</kbd> handbrake &ensp; <kbd>C</kbd> camera &ensp; <kbd>R</kbd> restart &ensp; <kbd>Tab</kbd> console</p>
+
+<div id="touch" hidden>
+	<div id="wheel"><div id="thumb"></div></div>
+	<button id="brake">Brake<br>Reverse</button>
+	<button id="gas">Gas</button>
+	<button id="handbrake">Handbrake</button>
+</div>
+
+<div id="menu" hidden>
+	<button data-command="next_camera">Camera</button>
+	<button data-command="reset">Restart</button>
+	<button id="fullscreen">Full screen</button>
+</div>
+
+<div id="overlay" role="status">
+	<h1>CarWorld</h1>
+	<p id="status">Loading…</p>
+	<progress id="progress" max="1" value="0"></progress>
+	<button id="reload" hidden>Reload</button>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+
+function showError(message) {
+	$('overlay').hidden = false;
+	$('progress').hidden = true;
+	$('status').textContent = message;
+	$('reload').hidden = false;
+}
+$('reload').onclick = () => location.reload();
+
+var Module = {
+	canvas: $('canvas'),
+	showError,
+	onAbort: reason => showError('CarWorld stopped: ' + reason),
+	setStatus(text) {
+		//Emscripten reports download progress as "text (done/total)"
+		const progress = /\((\d+(?:\.\d+)?)\/(\d+)\)/.exec(text);
+		if (progress) $('progress').value = progress[1] / progress[2];
+	},
+	postRun: [() => {
+		if (!$('reload').hidden) return; //already failed
+		$('overlay').hidden = true;
+		$('menu').hidden = false;
+		try {
+			if ([...navigator.getGamepads()].some(Boolean))
+				setTimeout(command, 200, 'set use_joystick 1');
+		} catch (error) {} //gamepads are not allowed here
+		if (matchMedia('(pointer: coarse)').matches) showTouchControls();
+		else {
+			$('keys').hidden = false;
+			setTimeout(() => $('keys').classList.add('faded'), 10000);
+		}
+	}],
+};
+
+function command(text) {
+	if (!$('overlay').hidden) return; //not running
+	Module.ccall('carworld_command', null, ['string'], [text]);
+}
+
+//Leave browser shortcuts to the browser (reload, full screen, developer
+//tools...). This has to be registered before the game adds its own listener.
+addEventListener('keydown', event => {
+	if (event.key === 'Tab') $('keys').hidden = true; //makes room for the console
+	const functionKey = /^F\d+$/.test(event.key) && !['F2', 'F3', 'F4'].includes(event.key);
+	if (event.ctrlKey || event.metaKey || event.altKey || functionKey)
+		event.stopImmediatePropagation();
+}, true);
+
+//the game listens to the gamepad as well, let it notice the change first
+addEventListener('gamepadconnected', () => setTimeout(command, 200, 'set use_joystick 1'));
+addEventListener('gamepaddisconnected', () => setTimeout(command, 200, 'set use_joystick 0'));
+
+$('canvas').addEventListener('webglcontextlost', () =>
+	showError('The browser took back the graphics memory while CarWorld was in the background.'));
+addEventListener('contextmenu', event => event.preventDefault());
+
+//menu
+for (const button of document.querySelectorAll('[data-command]'))
+	button.onclick = () => { command(button.dataset.command); button.blur(); };
+
+if (!document.documentElement.requestFullscreen) $('fullscreen').hidden = true; //iPhone
+$('fullscreen').onclick = async () => {
+	$('fullscreen').blur();
+	if (document.fullscreenElement) return document.exitFullscreen();
+	try {
+		await document.documentElement.requestFullscreen();
+		await screen.orientation.lock('landscape'); //phones only
+	} catch (error) {}
+};
+
+//touch controls
+const touch = {steer: 0, gas: 0, brake: 0, handbrake: 0};
+
+function sendTouch() {
+	Module._carworld_touch(touch.steer, touch.gas - touch.brake, touch.handbrake);
+}
+
+function showTouchControls() {
+	$('touch').hidden = false;
+	$('keys').hidden = true;
+	Module._carworld_touch_layout(1);
+}
+addEventListener('pointerdown', event => {
+	if (event.pointerType === 'touch' && $('overlay').hidden && $('touch').hidden) showTouchControls();
+});
+
+//call move(event) while a finger is on the element, and release() afterwards
+function track(element, move, release) {
+	let pointer = null;
+	element.addEventListener('pointerdown', event => {
+		if (pointer !== null) return;
+		event.preventDefault();
+		pointer = event.pointerId;
+		element.setPointerCapture(pointer);
+		move(event);
+	});
+	element.addEventListener('pointermove', event => {
+		if (event.pointerId === pointer) move(event);
+	});
+	const end = event => {
+		if (event.pointerId !== pointer) return;
+		pointer = null;
+		release();
+	};
+	element.addEventListener('pointerup', end);
+	element.addEventListener('pointercancel', end);
+	element.addEventListener('lostpointercapture', end);
+}
+
+function steer(value) { //-1 is right, 1 is left, like the game
+	touch.steer = value;
+	$('thumb').style.transform = `translateX(${-value * ($('wheel').clientWidth / 2 - 36)}px)`;
+	sendTouch();
+}
+track($('wheel'), event => {
+	const box = $('wheel').getBoundingClientRect();
+	const x = (event.clientX - box.left - box.width / 2) / (box.width / 2 - 36);
+	steer(-Math.max(-1, Math.min(1, x)));
+}, () => steer(0));
+
+for (const name of ['gas', 'brake', 'handbrake']) {
+	const press = value => {
+		touch[name] = value;
+		$(name).classList.toggle('pressed', value === 1);
+		sendTouch();
+	};
+	track($(name), () => press(1), () => press(0));
+}
+</script>
+{{{ SCRIPT }}}
+</body>
+</html>

@@ -8,7 +8,9 @@
 #include "H_Graphics.h"
 #include "H_Texture.h"
 #include <SDL3/SDL.h>
+#ifndef CARWORLD_GL_COMPAT
 #include <GL/glu.h>
+#endif
 
 Hgl *Hgl::curr = NULL;
 
@@ -201,6 +203,9 @@ void Hgl::MakeCurrent()
 }
 void Hgl::SwapBuffers()
 {
+#ifdef CARWORLD_GL_COMPAT
+	glcFlush();
+#endif
 	curr->m_window->SwapBuffers();
 }
 Hgl &Hgl::GetCurrent()
@@ -255,6 +260,19 @@ HRect Hgl::GetViewPort()
 	return curr->MyViewPort;
 }
 
+int Hgl::GetTextScale()
+{
+	int scale = (int)(curr->m_window->getPixelDensity()+0.5f);
+	return H_MAX(scale,1);
+}
+
+#ifdef CARWORLD_GL_COMPAT
+static void t_chaine(GLuint& font, const char* s)
+{
+	(void)font;
+	glcDrawText(rasters, s, FONT_WIDTH+2, Hgl::GetTextScale());
+}
+#else
 static GLuint makeRasterFont()
 {
 	GLuint font;
@@ -282,6 +300,7 @@ static void t_chaine(GLuint& font, const char* s)
 	//glPopAttrib ();
 	glListBase(0);
 }
+#endif //CARWORLD_GL_COMPAT
 
 void Hgl::WriteText(const char* AText, const Point<3,GLfloat> &APosition)
 {

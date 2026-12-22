@@ -4,6 +4,12 @@ This changelog preserves the release history recorded by the original
 SourceForge project. Dates and descriptions retain the meaning of the
 historical project documentation.
 
+## Unreleased
+
+- Added a web browser version, built with Emscripten, with touch controls.
+- Kept the proportions of the instruments in windows that are not 4:3.
+- Keys that type a character in the console no longer trigger their binding.
+
 ## 0.247 — 26 July 2026
 
 - Moved project development from SourceForge to GitHub and imported the
